@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+python-multipart
+# Instalamos WhisperX directamente desde GitHub para tener lo último
+git+https://github.com/m-bain/whisperX.git
+# Herramientas numéricas (usualmente ya vienen, pero por seguridad)
+numpy
+pandas

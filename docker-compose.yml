@@ -1,0 +1,29 @@
+services:
+  whisperx-api:
+    build: 
+      context: .
+      dockerfile: Dockerfile
+    container_name: whisperx-cuda12-api
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      - "2021:2021"
+    environment:
+      # Pega aquí tu token real de Hugging Face (con permisos de lectura)
+      # Es obligatorio para descargar el modelo de diarización la primera vez.
+      - HF_TOKEN=${HF_TOKEN}
+    volumes:
+      # --- PERSISTENCIA DE MODELOS ---
+      # 1. Caché de Hugging Face (Aquí se guardan Pyannote y modelos de alineación Wav2Vec2)
+      - ./whisper_data/huggingface:/root/.cache/huggingface
+      # 2. Caché de Whisper (Aquí se guardan los modelos large-v2/v3 de Whisper)
+      - ./whisper_data/whisper:/root/.cache/whisper
+      # 3. Caché de Torch (Opcional, para otros checkpoints internos)
+      - ./whisper_data/torch:/root/.cache/torch
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: all
+              capabilities: [gpu]
