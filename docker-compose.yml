@@ -1,13 +1,13 @@
 services:
-  whisperx-api:
+  whisperx-engine:
     build: 
       context: .
       dockerfile: Dockerfile
-    container_name: whisperx-cuda12-api
+    container_name: whisper-gpu-core
     restart: unless-stopped
     env_file: .env
     ports:
-      - "2021:2021"
+      - "8000:8000"
     environment:
       # Pega aquí tu token real de Hugging Face (con permisos de lectura)
       # Es obligatorio para descargar el modelo de diarización la primera vez.
@@ -27,3 +27,12 @@ services:
             - driver: nvidia
               count: all
               capabilities: [gpu]
+    
+    # CONEXIÓN A LA RED COMPARTIDA
+    networks:
+      - ai-network
+
+# Definimos que usaremos una red externa ya existente
+networks:
+  ai-network:
+    external: true
