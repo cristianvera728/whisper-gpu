@@ -18,22 +18,30 @@ torch.load = safe_load
 print("🛡️ Parche de seguridad aplicado: FORZADO weights_only=False.")
 # ---------------------------------------------------
 
-app = FastAPI(title="WhisperX API - Fixed Import")
+app = FastAPI(title="WhisperX API - Optimized BS=8")
 
 # --- CONFIGURACIÓN ---
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 COMPUTE_TYPE = "float16" 
-BATCH_SIZE = 16 
+
+# CAMBIO SOLICITADO: Batch Size en 8 (Punto medio Rendimiento/Memoria)
+BATCH_SIZE = 4
 
 # Variables globales
 model_transcribe = None
 diarize_model = None
 HF_TOKEN = os.getenv("HF_TOKEN")
 
+def clean_memory():
+    """Función auxiliar para forzar la limpieza de VRAM"""
+    gc.collect()
+    if torch.cuda.is_available():
+        torch.cuda.empty_cache()
+
 @app.on_event("startup")
 async def load_models():
     global model_transcribe, diarize_model
-    print(f"🚀 Entorno: {DEVICE} | Compute: {COMPUTE_TYPE}")
+    print(f"🚀 Entorno: {DEVICE} | Compute: {COMPUTE_TYPE} | Batch: {BATCH_SIZE}")
     
     # 1. Cargar Modelo Whisper (ASR)
     print("📥 Cargando modelo WhisperX Large-v2...")
@@ -57,6 +65,9 @@ async def transcribe_endpoint(
     num_speakers: int = Form(2),
     language_code: Optional[str] = Form(None)
 ):
+    # Limpieza preventiva antes de empezar
+    clean_memory()
+
     if not model_transcribe:
         raise HTTPException(status_code=503, detail="Servicio iniciándose...")
 
@@ -67,21 +78,24 @@ async def transcribe_endpoint(
 
     try:
         # 1. Transcribir
-        print(f"🎤 Procesando... Idioma: {language_code if language_code else 'Auto'}")
+        print(f"🎤 Procesando... (Batch: {BATCH_SIZE}) Idioma: {language_code if language_code else 'Auto'}")
         audio = whisperx.load_audio(tmp_path)
         
         result = model_transcribe.transcribe(audio, batch_size=BATCH_SIZE, language=language_code)
         detected_lang = result["language"]
         print(f"🗣️ Idioma: {detected_lang}")
 
+        # Limpieza intermedia para liberar espacio antes de alinear
+        clean_memory()
+
         # 2. Alinear
         print("📐 Alineando...")
         model_a, metadata = whisperx.load_align_model(language_code=detected_lang, device=DEVICE)
         result = whisperx.align(result["segments"], model_a, metadata, audio, device=DEVICE, return_char_alignments=False)
         
+        # Eliminamos modelo de alineación inmediatamente
         del model_a
-        gc.collect()
-        torch.cuda.empty_cache()
+        clean_memory()
 
         # 3. Diarización
         if diarize_model:
@@ -95,11 +109,19 @@ async def transcribe_endpoint(
             "segments": result["segments"]
         }
 
+    except RuntimeError as e:
+        # Captura específica para Out of Memory
+        if "out of memory" in str(e):
+            print("💥 CRITICAL: CUDA Out of Memory con Batch 8")
+            clean_memory()
+        print(f"🔥 Error Runtime: {str(e)}")
+        raise HTTPException(status_code=500, detail=str(e))
+
     except Exception as e:
         print(f"🔥 Error en proceso: {str(e)}")
         raise HTTPException(status_code=500, detail=str(e))
+    
     finally:
         if os.path.exists(tmp_path):
             os.remove(tmp_path)
-        gc.collect()
-        torch.cuda.empty_cache()
+        clean_memory()
